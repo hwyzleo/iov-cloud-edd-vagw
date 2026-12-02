@@ -25,3 +25,8 @@ vehicle.fota.v1.StageResultReport
 vehicle.fota.v1.StageResultResponse
 vehicle.fota.v1.TaskCheckRequest
 vehicle.fota.v1.TaskCheckResponse
+vehicle.rvo.v1.RemoteOperationAck
+vehicle.rvo.v1.RemoteOperationProgress
+vehicle.rvo.v1.RemoteOperationRequest
+vehicle.rvo.v1.RemoteOperationResult
+vehicle.rvo.v1.VehicleStateReport

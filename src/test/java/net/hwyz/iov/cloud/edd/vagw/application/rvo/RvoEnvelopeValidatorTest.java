@@ -31,7 +31,7 @@ class RvoEnvelopeValidatorTest {
     void setUp() {
         properties = new VagwRvoProperties();
         guard = mock(ProtocolContractGuard.class);
-        // PAR-PROTO 当前 registry 只有 vehicle.fota.v1.*（无 rvo 条目）
+        // 单测基线：registry 未登记 rvo 类型时只走前缀 allowlist（精确校验由专门用例覆盖）
         when(guard.payloadTypes()).thenReturn(Set.of("vehicle.fota.v1.TaskCheckRequest"));
         validator = new RvoEnvelopeValidator(properties, guard);
     }
@@ -44,10 +44,16 @@ class RvoEnvelopeValidatorTest {
                 .setDeviceId("HSM0001")
                 .setVin("LSGJA52U1NH000001")
                 .setMessageId("MSG01JQ8Z3K4M5N6P7Q8R9S0T1U")
-                .setPayloadType("vehicle.rvo.v1.RemoteCommandRequest")
+                // 上行基线使用上行方向类型（下行用 downlinkBase）
+                .setPayloadType(RvoPayloadTypes.REMOTE_OPERATION_ACK)
                 .setMessageKind(kind)
                 .setService("vehicle.rvo")
                 .setPayload(com.google.protobuf.ByteString.copyFrom(new byte[]{1, 2, 3}));
+    }
+
+    /** 下行基线：仅 RemoteOperationRequest 属于下行方向。 */
+    static Envelope.VehicleMessageEnvelope.Builder downlinkBase(Envelope.MessageKind kind) {
+        return base(kind).setPayloadType(RvoPayloadTypes.REMOTE_OPERATION_REQUEST);
     }
 
     private RvoEnvelopeValidator.Failure validateUp(Envelope.VehicleMessageEnvelope envelope) {
@@ -112,8 +118,11 @@ class RvoEnvelopeValidatorTest {
     @DisplayName("registry 已登记 rvo 类型时额外收紧（V-021-03 自动生效）")
     void registryTightenedWhenRvoTypesRegistered() {
         when(guard.payloadTypes()).thenReturn(Set.of(
-                "vehicle.rvo.v1.RemoteCommandRequest",
-                "vehicle.rvo.v1.RemoteCommandResult"));
+                "vehicle.rvo.v1.RemoteOperationAck",
+                "vehicle.rvo.v1.RemoteOperationProgress",
+                "vehicle.rvo.v1.RemoteOperationRequest",
+                "vehicle.rvo.v1.RemoteOperationResult",
+                "vehicle.rvo.v1.VehicleStateReport"));
         // 已登记 → 通过
         assertNull(validateUp(base(Envelope.MessageKind.MESSAGE_KIND_EVENT).build()));
         // 未登记 → 拒绝
@@ -170,7 +179,7 @@ class RvoEnvelopeValidatorTest {
     @Test
     @DisplayName("下行 Kafka Key(VIN) 与 Envelope.vin 不一致 → DEVICE_MISMATCH")
     void downlinkVinKeyMismatch() {
-        Envelope.VehicleMessageEnvelope envelope = base(Envelope.MessageKind.MESSAGE_KIND_REQUEST).build();
+        Envelope.VehicleMessageEnvelope envelope = downlinkBase(Envelope.MessageKind.MESSAGE_KIND_REQUEST).build();
         assertNull(validator.validateDownlink(envelope, envelope.toByteArray(), "LSGJA52U1NH000001"));
         assertNull(validator.validateDownlink(envelope, envelope.toByteArray(), "lsgja52u1nh000001"));
         RvoEnvelopeValidator.Failure failure =
@@ -182,8 +191,48 @@ class RvoEnvelopeValidatorTest {
     @Test
     @DisplayName("下行 device_id 允许为空（唯一可改写字段）")
     void downlinkDeviceIdMayBeEmpty() {
-        Envelope.VehicleMessageEnvelope envelope = base(Envelope.MessageKind.MESSAGE_KIND_REQUEST)
+        Envelope.VehicleMessageEnvelope envelope = downlinkBase(Envelope.MessageKind.MESSAGE_KIND_REQUEST)
                 .clearDeviceId().build();
         assertNull(validator.validateDownlink(envelope, envelope.toByteArray(), "LSGJA52U1NH000001"));
+    }
+
+    @Test
+    @DisplayName("方向校验：上行只接受 Ack/Progress/Result/VehicleStateReport，Request → PAYLOAD_TYPE_DENIED")
+    void uplinkRejectsDownlinkOnlyPayloadType() {
+        RvoEnvelopeValidator.Failure failure = validateUp(base(Envelope.MessageKind.MESSAGE_KIND_EVENT)
+                .setPayloadType(RvoPayloadTypes.REMOTE_OPERATION_REQUEST).build());
+        assertNotNull(failure);
+        assertEquals(RvoEnvelopeValidator.Reason.PAYLOAD_TYPE_DENIED, failure.reason());
+
+        for (String type : new String[]{RvoPayloadTypes.REMOTE_OPERATION_ACK,
+                RvoPayloadTypes.REMOTE_OPERATION_PROGRESS,
+                RvoPayloadTypes.REMOTE_OPERATION_RESULT,
+                RvoPayloadTypes.VEHICLE_STATE_REPORT}) {
+            assertNull(validateUp(base(Envelope.MessageKind.MESSAGE_KIND_EVENT)
+                    .setPayloadType(type).build()), "上行应放行: " + type);
+        }
+    }
+
+    @Test
+    @DisplayName("方向校验：下行只接受 Request，四类上行 payload_type → PAYLOAD_TYPE_DENIED")
+    void downlinkRejectsUplinkOnlyPayloadType() {
+        for (String type : new String[]{RvoPayloadTypes.REMOTE_OPERATION_ACK,
+                RvoPayloadTypes.REMOTE_OPERATION_PROGRESS,
+                RvoPayloadTypes.REMOTE_OPERATION_RESULT,
+                RvoPayloadTypes.VEHICLE_STATE_REPORT}) {
+            Envelope.VehicleMessageEnvelope envelope = downlinkBase(Envelope.MessageKind.MESSAGE_KIND_REQUEST)
+                    .setPayloadType(type).build();
+            RvoEnvelopeValidator.Failure failure =
+                    validator.validateDownlink(envelope, envelope.toByteArray(), "LSGJA52U1NH000001");
+            assertNotNull(failure, "下行应拒绝上行类型: " + type);
+            assertEquals(RvoEnvelopeValidator.Reason.PAYLOAD_TYPE_DENIED, failure.reason());
+        }
+    }
+
+    @Test
+    @DisplayName("方向未知的新 rvo 类型不因方向提前拒绝（前向兼容，交由 registry 门禁裁定）")
+    void unknownRvoTypeIsNotRejectedByDirection() {
+        assertNull(validateUp(base(Envelope.MessageKind.MESSAGE_KIND_EVENT)
+                .setPayloadType("vehicle.rvo.v1.FutureMessage").build()));
     }
 }

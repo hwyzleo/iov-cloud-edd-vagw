@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.edd.vagw.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import vehicle.common.v1.Envelope;
 import vagw.v1.Delivery;
@@ -25,6 +26,22 @@ class ProtocolContractGuardTest {
         assertFalse(g.payloadTypes().contains("vehicle.ota.v1.Task"));
         assertEquals(1, g.protocolMajor());
         assertEquals("0.0.1-SNAPSHOT", g.parProtoRelease());
+    }
+
+    @Test
+    @DisplayName("PAR-PROTO-DSN-CR-012：registry 精确登记 rvo 五个 payload_type（VAGW 不依赖 proto-rvo）")
+    void verify_registryContainsExactRvoPayloadTypes() {
+        ProtocolContractGuard g = guard(1);
+        java.util.Set<String> rvoTypes = g.payloadTypes().stream()
+                .filter(t -> t.startsWith("vehicle.rvo.v1."))
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(java.util.Set.of(
+                "vehicle.rvo.v1.RemoteOperationRequest",
+                "vehicle.rvo.v1.RemoteOperationAck",
+                "vehicle.rvo.v1.RemoteOperationProgress",
+                "vehicle.rvo.v1.RemoteOperationResult",
+                "vehicle.rvo.v1.VehicleStateReport"), rvoTypes,
+                "rvo payload_type 必须与 PAR-PROTO registry 逐字一致，禁止通配/别名/反射回退");
     }
 
     @Test

@@ -92,7 +92,7 @@ class RvoDownlinkServiceTest {
                 .setDeviceId("")
                 .setVin(VIN)
                 .setMessageId(messageId)
-                .setPayloadType("vehicle.rvo.v1.RemoteCommandRequest")
+                .setPayloadType("vehicle.rvo.v1.RemoteOperationRequest")
                 .setMessageKind(Envelope.MessageKind.MESSAGE_KIND_REQUEST)
                 .setService("vehicle.rvo")
                 .setPayload(ByteString.copyFrom(new byte[]{5, 6, 7}));

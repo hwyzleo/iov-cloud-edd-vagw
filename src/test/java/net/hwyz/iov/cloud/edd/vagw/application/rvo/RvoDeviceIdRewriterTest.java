@@ -27,7 +27,7 @@ class RvoDeviceIdRewriterTest {
                 .setDeviceId(deviceId == null ? "" : deviceId)
                 .setVin("LSGJA52U1NH000001")
                 .setMessageId("MSG01JQ8Z3K4M5N6P7Q8R9S0T1U")
-                .setPayloadType("vehicle.rvo.v1.RemoteCommandRequest")
+                .setPayloadType("vehicle.rvo.v1.RemoteOperationRequest")
                 .setMessageKind(Envelope.MessageKind.MESSAGE_KIND_REQUEST)
                 .setService("vehicle.rvo")
                 .setCorrelationId("RMT01JQ8Z3K4M5N6P7Q8R9S0T1U")

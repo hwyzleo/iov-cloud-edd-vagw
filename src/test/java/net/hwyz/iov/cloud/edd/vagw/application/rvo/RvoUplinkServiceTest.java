@@ -77,7 +77,7 @@ class RvoUplinkServiceTest {
                 .setDeviceId(HSM)
                 .setVin(VIN)
                 .setMessageId("MSG01JQ8Z3K4M5N6P7Q8R9S0T1U")
-                .setPayloadType("vehicle.rvo.v1.RemoteCommandResult")
+                .setPayloadType("vehicle.rvo.v1.RemoteOperationResult")
                 .setMessageKind(kind)
                 .setService("vehicle.rvo")
                 .setPayload(ByteString.copyFrom(new byte[]{1, 2, 3, 4}));

@@ -20,6 +20,9 @@ import java.util.Set;
  * <ul>
  *   <li>{@code message_kind} SHALL NOT 参与拒收：EVENT / REQUEST / RESPONSE / UNSPECIFIED 任何取值
  *       均不拦截，只统计并告警（T021-15）；</li>
+ *   <li>payload_type 方向必须与 PAR-PROTO 登记一致（{@link RvoPayloadTypes}）：
+ *       {@code RemoteOperationRequest} 仅下行，其余四类仅上行；方向不符 = 契约违背 → DLQ，
+ *       但未登记的新类型不因「方向未知」提前拒绝（前向兼容）；</li>
  *   <li>804003 仅来自 service / protocol_version / payload_type 非法与既有 device_id 身份不一致；</li>
  *   <li>不解析 payload（仅做尺寸与存在性检查）。</li>
  * </ul>
@@ -101,7 +104,7 @@ public class RvoEnvelopeValidator {
         if (isBlank(envelope.getVin())) {
             return new Failure(Reason.CONTRACT_INVALID, "uplink missing vin in envelope");
         }
-        return null;
+        return validateDirection(envelope.getPayloadType(), RvoPayloadTypes.Direction.UPLINK);
     }
 
     /**
@@ -134,7 +137,21 @@ public class RvoEnvelopeValidator {
         if (!envelope.getVin().trim().equalsIgnoreCase(kafkaKeyVin.trim())) {
             return new Failure(Reason.DEVICE_MISMATCH, "envelope vin does not match kafka key vin");
         }
-        return null;
+        return validateDirection(envelope.getPayloadType(), RvoPayloadTypes.Direction.DOWNLINK);
+    }
+
+    /**
+     * payload_type 方向校验（PAR-PROTO-DSN-CR-012）：下行只允许 Request，上行只允许其余四类。
+     * <p>未登记类型方向未知 → 返回 null，由 prefix / registry 门禁裁定（不提前拒绝）。</p>
+     */
+    private static Failure validateDirection(String payloadType, RvoPayloadTypes.Direction expected) {
+        java.util.Optional<RvoPayloadTypes.Direction> actual = RvoPayloadTypes.directionOf(payloadType);
+        if (actual.isEmpty() || actual.get() == expected) {
+            return null;
+        }
+        return new Failure(Reason.PAYLOAD_TYPE_DENIED,
+                "payload_type direction mismatch: expected=" + expected + " actual=" + actual.get()
+                        + " type=" + maskType(payloadType));
     }
 
     /**
