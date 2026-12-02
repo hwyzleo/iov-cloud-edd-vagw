@@ -7,6 +7,7 @@ import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoMetrics;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.wake.RvoWakeStateException;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.wake.RvoWakeStateStore;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwSessionFactProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class SessionRecoverySettlementJobTest {
     private static final String VIN = "LSGJA52U1NH000001";
 
     private VagwSessionFactProperties properties;
+    private VagwRvoProperties rvoProperties;
     private RvoWakeStateStore stateStore;
     private RvoDeliveryFactProducer deliveryFactProducer;
     private SessionRecoverySettlementJob job;
@@ -42,9 +44,12 @@ class SessionRecoverySettlementJobTest {
     @BeforeEach
     void setUp() {
         properties = new VagwSessionFactProperties();
+        rvoProperties = new VagwRvoProperties();
+        rvoProperties.getDelivery().setExtendedStagesEnabled(true);
         stateStore = mock(RvoWakeStateStore.class);
         deliveryFactProducer = mock(RvoDeliveryFactProducer.class);
-        job = new SessionRecoverySettlementJob(properties, stateStore, deliveryFactProducer, new RvoMetrics());
+        job = new SessionRecoverySettlementJob(properties, rvoProperties, stateStore,
+                deliveryFactProducer, new RvoMetrics());
     }
 
     private RvoWakeStateStore.PendingWake pending(boolean accepted) {
@@ -91,6 +96,18 @@ class SessionRecoverySettlementJobTest {
         assertDoesNotThrow(() -> job.settleExpired());
 
         verify(stateStore, never()).clearPending(anyString());
+    }
+
+    @Test
+    @DisplayName("CR-022：extended-stages 关闭（默认）→ 不产 SESSION_RECOVERY 事实，仅按窗口清理登记")
+    void extendedStagesDisabledSuppressesFactButClearsRegistration() {
+        rvoProperties.getDelivery().setExtendedStagesEnabled(false);
+        when(stateStore.findExpired(anyLong(), anyInt())).thenReturn(List.of(pending(true)));
+
+        job.settleExpired();
+
+        verifyNoInteractions(deliveryFactProducer);
+        verify(stateStore).clearPending(VIN);
     }
 
     @Test

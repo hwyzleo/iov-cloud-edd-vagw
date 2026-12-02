@@ -6,7 +6,7 @@ import vagw.v1.Delivery;
  * 技术投递事实 stage 受控词表与 TSP technicalStatus 派生（EDD-VAGW-DSN-CR-021 §4.4 / §16.3.1 / §18.8.2）。
  * <p>
  * {@code stage} 受控词表：{@code DOWNLINK_RECEIVED}（既有）、{@code WAKE_GATE}、{@code SESSION_RECOVERY}
- * （后两者为 EX-02 扩展取值，待 PAR-PROTO 登记 V-021-03）。
+ * （后两者已由 PAR-PROTO-DSN-CR-013／014 正式登记为 RVO profile 合法 stage，见 EDD-VAGW-DSN-CR-022）。
  * </p>
  * <p>
  * {@code technicalStatus} 是 <b>IOV-TSP 侧派生视图</b>，<b>不是</b> {@code vagw.rvo.delivery} 的 JSON 键

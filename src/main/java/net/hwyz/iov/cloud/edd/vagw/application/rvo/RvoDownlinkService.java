@@ -201,9 +201,21 @@ public class RvoDownlinkService {
      * 离线拒绝原因选择（D-021-07，确定性触发路径）：
      * 有 CHANNEL_NOT_CONFIGURED 登记 → WAKE_NOT_SUPPORTED(stage=WAKE_GATE)；
      * 有其它拒绝登记 → WAKE_REJECTED(stage=WAKE_GATE)；无登记或依赖不可用 → VEHICLE_OFFLINE(804007)。
+     * <p>
+     * EDD-VAGW-DSN-CR-022 §4.5：{@code extended-stages-enabled=false}（默认）时不得产出
+     * {@code WAKE_GATE}，回落到旧语义 {@code DOWNLINK_RECEIVED + VEHICLE_OFFLINE}；不得改写 stage
+     * 或写空串。
+     * </p>
      */
     private OfflineReason resolveOfflineReason(String vin) {
         Optional<RvoWakeStateStore.PendingWake> pending = wakeAppService.findPending(vin);
+        if (!properties.getDelivery().isExtendedStagesEnabled()) {
+            if (pending.isPresent()) {
+                metrics.deliveryFactSuppressed(RvoDeliveryFacts.STAGE_WAKE_GATE);
+                log.info("rvo WAKE_GATE fact suppressed (extended stages disabled): vin={}", LogMask.mask(vin));
+            }
+            return new OfflineReason(DeliveryReason.VEHICLE_OFFLINE, RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED);
+        }
         if (pending.isPresent()) {
             RvoWakeStateStore.PendingWake wake = pending.get();
             if (!wake.accepted()) {

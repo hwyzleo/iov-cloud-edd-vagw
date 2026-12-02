@@ -43,6 +43,14 @@ public class RvoMetrics {
                 + ",reason=" + nullSafe(reason) + "}");
     }
 
+    /**
+     * 新 stage 事实被开关抑制（{@code vagw.rvo.delivery.extended-stages-enabled=false}）。
+     * <p>只计数不产出：禁止以此为由改写 stage、写空串或降级成其他 stage（EDD-VAGW-DSN-CR-022 §4.5）。</p>
+     */
+    public void deliveryFactSuppressed(String stage) {
+        increment("rvo_delivery_fact_suppressed_total{stage=" + stage + "}");
+    }
+
     /** 唤醒结果计数（accepted / rejected / replay / merged / denied） */
     public void wakeResult(String result, String rejectReason) {
         increment("rvo_wake_result_total{result=" + result + ",reject_reason=" + nullSafe(rejectReason) + "}");

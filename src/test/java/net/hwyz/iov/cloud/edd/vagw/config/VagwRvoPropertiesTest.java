@@ -40,6 +40,14 @@ class VagwRvoPropertiesTest {
     }
 
     @Test
+    @DisplayName("CR-022：delivery.extended-stages-enabled 默认 false（新 stage 生产关）")
+    void deliveryDefaults() {
+        VagwRvoProperties properties = new VagwRvoProperties();
+        assertNotNull(properties.getDelivery());
+        assertFalse(properties.getDelivery().isExtendedStagesEnabled());
+    }
+
+    @Test
     @DisplayName("唤醒默认关闭：enabled=false、adapter=NONE（结论恒为 CHANNEL_NOT_CONFIGURED）")
     void wakeDefaults() {
         VagwRvoProperties.Wake wake = new VagwRvoProperties().getWake();

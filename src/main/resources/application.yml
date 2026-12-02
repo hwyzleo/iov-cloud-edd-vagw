@@ -92,6 +92,12 @@ vagw:
     uplink-produce-retry-delay-ms: 500
     partitions: 0                 # 0=继承 vagw.kafka.topic-provisioning.partitions
     replication-factor: 0         # 0=继承 vagw.kafka.topic-provisioning.replication-factor
+    # delivery profile 生产控制（EDD-VAGW-DSN-CR-022）：
+    # WAKE_GATE／SESSION_RECOVERY 为新 stage，默认关闭；仅 IOV-TSP 已部署容忍读取
+    # （新 stage、original_message_id absent、gateway_trace_id）且真实 Kafka 联调通过后才可打开。
+    # 关闭时不得改写 stage、写空串或降级成其他 stage。
+    delivery:
+      extended-stages-enabled: ${VAGW_RVO_DELIVERY_EXTENDED_STAGES:false}
     wake:
       enabled: false              # 默认关：通道为桩（结论恒为 CHANNEL_NOT_CONFIGURED）
       adapter: NONE               # 本期仅 NONE / STUB；enabled=true 且非 NONE 无实现 Bean → 启动 fail-fast

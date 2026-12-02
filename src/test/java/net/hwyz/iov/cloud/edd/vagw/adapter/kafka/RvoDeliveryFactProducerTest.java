@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import net.hwyz.iov.cloud.edd.vagw.application.DeliveryReason;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoDeliveryFactFactory;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoDeliveryFacts;
+import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoDeliveryProfileGuard;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.framework.kafka.topic.KafkaTopicProvisioningStatus;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -38,7 +39,8 @@ import static org.mockito.Mockito.when;
  * rvo 技术投递事实生产者测试（EDD-VAGW-DSN-CR-021 §18.8 / §17.1.2 / T021-18 / T021-22）。
  * <p>
  * 验证：JSON 与 proto 9 字段严格 1:1 + EX-01；optional presence 省略（不写 0/""）；
- * EX-01 缺失容忍（省略键）；EX-02（stage=WAKE_GATE/SESSION_RECOVERY 省略 original_message_id）；
+ * EX-01 缺失容忍（省略键）；EX-02（stage=WAKE_GATE/SESSION_RECOVERY 省略 original_message_id
+ * 及其 Header）；EDD-VAGW-DSN-CR-022：显式空串／按 profile 越界的 stage／vin≠Key 都在生产前拒绝。
  * 枚举字符串化；occurred_at_ms 为整数毫秒；禁止额外键。
  * </p>
  */
@@ -59,7 +61,8 @@ class RvoDeliveryFactProducerTest {
     @BeforeEach
     void setUp() {
         properties = new VagwRvoProperties();
-        producer = new RvoDeliveryFactProducer(kafkaTemplate, properties, objectMapper, statusProvider);
+        producer = new RvoDeliveryFactProducer(kafkaTemplate, properties, objectMapper, statusProvider,
+                new RvoDeliveryProfileGuard());
     }
 
     private JsonNode encode(Delivery.GatewayDeliveryStatus status, String traceId) {
@@ -242,5 +245,62 @@ class RvoDeliveryFactProducerTest {
         Delivery.GatewayDeliveryStatus status = RvoDeliveryFactFactory.accepted(
                 "MSG01", null, VIN, RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED, 1L);
         assertThrows(RuntimeException.class, () -> producer.produce(status, VIN, "gw-1"));
+    }
+
+    @Test
+    @DisplayName("CR-022：absent original_message_id 同时省略 JSON 键与 Kafka Header")
+    void absentOriginalMessageIdOmitsHeaderAndKey() {
+        when(statusProvider.getIfAvailable()).thenReturn(null);
+        RecordMetadata metadata = new RecordMetadata(
+                new TopicPartition("vagw.rvo.delivery", 0), 0L, 7, 0L, 0, 0);
+        SendResult<String, byte[]> result = new SendResult<>(
+                new ProducerRecord<>("vagw.rvo.delivery", VIN, new byte[]{1}), metadata);
+        when(kafkaTemplate.send(any(Message.class))).thenReturn(CompletableFuture.completedFuture(result));
+
+        Delivery.GatewayDeliveryStatus status = RvoDeliveryFactFactory.rejected(
+                null, "RMT01", VIN, RvoDeliveryFacts.STAGE_SESSION_RECOVERY,
+                DeliveryReason.SESSION_RECOVERY_TIMEOUT, 1_764_576_781_120L);
+
+        producer.produce(status, VIN, "gw-00000004");
+
+        verify(kafkaTemplate).send(ArgumentMatchers.<Message<byte[]>>argThat(message ->
+                message.getHeaders().get("original_message_id") == null
+                        && "SESSION_RECOVERY".equals(message.getHeaders().get("stage"))));
+    }
+
+    @Test
+    @DisplayName("CR-022：DOWNLINK_RECEIVED 缺 ID／显式空 ID 均在写入 Kafka 前拒绝")
+    void downlinkReceivedRequiresPresentNonEmptyId() {
+        Delivery.GatewayDeliveryStatus missingId = Delivery.GatewayDeliveryStatus.newBuilder()
+                .setVin(VIN).setStage(RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED)
+                .setOutcome(Delivery.Outcome.OUTCOME_ACCEPTED).setRetryable(false)
+                .setOccurredAtMs(1L).build();
+        assertThrows(IllegalArgumentException.class, () -> producer.produce(missingId, VIN, "gw-1"));
+
+        Delivery.GatewayDeliveryStatus emptyId = Delivery.GatewayDeliveryStatus.newBuilder()
+                .setVin(VIN).setStage(RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED)
+                .setOriginalMessageId("").setOutcome(Delivery.Outcome.OUTCOME_ACCEPTED)
+                .setRetryable(false).setOccurredAtMs(1L).build();
+        assertThrows(IllegalArgumentException.class, () -> producer.produce(emptyId, VIN, "gw-1"));
+        assertThrows(IllegalArgumentException.class, () -> producer.encode(emptyId, null));
+    }
+
+    @Test
+    @DisplayName("CR-022：RVO 不得生产 FOTA-only stage（MQTT_PUBLISHED）")
+    void fotaOnlyStageRejected() {
+        Delivery.GatewayDeliveryStatus status = Delivery.GatewayDeliveryStatus.newBuilder()
+                .setVin(VIN).setStage("MQTT_PUBLISHED").setOriginalMessageId("MSG01")
+                .setOutcome(Delivery.Outcome.OUTCOME_ACCEPTED).setRetryable(false)
+                .setOccurredAtMs(1L).build();
+        assertThrows(IllegalArgumentException.class, () -> producer.produce(status, VIN, "gw-1"));
+    }
+
+    @Test
+    @DisplayName("CR-022：vin 必须等于 Kafka Key")
+    void vinMustEqualKafkaKey() {
+        Delivery.GatewayDeliveryStatus status = RvoDeliveryFactFactory.accepted(
+                "MSG01", null, VIN, RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED, 1L);
+        assertThrows(IllegalArgumentException.class,
+                () -> producer.produce(status, "LSGJA52U1NH000002", "gw-1"));
     }
 }

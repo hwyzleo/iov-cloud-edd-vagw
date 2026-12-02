@@ -12,8 +12,9 @@ import vagw.v1.Delivery;
  * JSON fallback（G-021-7）。
  * </p>
  * <p>
- * EX-02（{@code original_message_id} 可缺失）：{@code messageId} 为空时<b>不设置</b>该字段
- * （生产者侧省略该键，不写空串、不以 wake_request_id 顶替）。
+ * EX-02（{@code original_message_id} 可缺失）：{@code messageId == null} 表示 absent——<b>不设置</b>该字段
+ * （生产者侧省略该键，不写空串、不以 wake_request_id 顶替）；显式空串／空白串一律拒绝，
+ * 不得用空串模拟 absent（EDD-VAGW-DSN-CR-022 / PAR-PROTO-DSN-CR-013 §4.2）。
  * </p>
  */
 public final class RvoDeliveryFactFactory {
@@ -56,13 +57,24 @@ public final class RvoDeliveryFactFactory {
                 .build();
     }
 
+    /**
+     * 公共字段填充。
+     *
+     * @param messageId 原下行 message_id；{@code null} = absent（形态合法的「无下行 ID」）
+     * @throws IllegalArgumentException messageId 为显式空串／空白（禁止以空串冒充 absent）
+     */
     private static Delivery.GatewayDeliveryStatus.Builder base(String messageId, String correlationId,
                                                                String vin, String stage, long occurredAtMs) {
         Delivery.GatewayDeliveryStatus.Builder b = Delivery.GatewayDeliveryStatus.newBuilder()
                 .setVin(vin)
                 .setStage(stage)
                 .setOccurredAtMs(occurredAtMs);
-        if (messageId != null && !messageId.isBlank()) {
+        if (messageId == null) {
+            // absent：不设置字段（JSON 侧对应省键）
+        } else if (messageId.isBlank()) {
+            throw new IllegalArgumentException(
+                    "explicit empty original_message_id is forbidden; use null for absent (stage " + stage + ")");
+        } else {
             b.setOriginalMessageId(messageId);
         }
         if (correlationId != null && !correlationId.isBlank()) {

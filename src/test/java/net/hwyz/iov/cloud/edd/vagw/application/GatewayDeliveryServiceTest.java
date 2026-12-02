@@ -1,6 +1,8 @@
 package net.hwyz.iov.cloud.edd.vagw.application;
 
 import net.hwyz.iov.cloud.edd.vagw.adapter.kafka.GatewayDeliveryStatusProducer;
+import net.hwyz.iov.cloud.edd.vagw.infrastructure.VehicleBridgeException;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -74,5 +76,19 @@ class GatewayDeliveryServiceTest {
             assertFalse(status.hasRetryAfterMs());
             return true;
         }), eq("VIN-A"));
+    }
+
+    @Test
+    @DisplayName("CR-022：FOTA profile 要求 original_message_id present 且非空，缺失即 fail-closed")
+    void produceRejected_missingMessageId_shouldFailClosed() {
+        for (String messageId : new String[]{"", "   "}) {
+            Envelope.VehicleMessageEnvelope envelope = envelope().toBuilder()
+                    .setMessageId(messageId).build();
+
+            assertThrows(VehicleBridgeException.class,
+                    () -> service.produceRejected(envelope, "VIN-A", DeliveryReason.VEHICLE_OFFLINE),
+                    "不得以空串冒充 FOTA original_message_id");
+        }
+        verify(producer, never()).produce(any(), any());
     }
 }

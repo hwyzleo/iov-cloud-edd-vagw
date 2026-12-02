@@ -8,7 +8,14 @@
   },
   "protoVagw": {
     "coordinates": "net.hwyz.iov.cloud.proto:proto-vagw:0.0.1-SNAPSHOT",
-    "protoSha256": "d954d4661bf9d284a367eb01117550154368c5c91e90466158d82b43724b76db",
-    "descriptorSha256": "556e3a3d3916e65ce03e392440911d5d01ae899d61777cd8a7b8e84679c913d7"
+    "protoSha256": "06625f9b85ca056efe29a30ef076bc5b61d641808d5d97283727f3d3fa84e161",
+    "descriptorSha256": "e480c19407b5a95b405a16e34533b1c270bf4a374bb82e876f3dcac2d406af0d"
+  },
+  "deliveryProfileRegistry": {
+    "path": "META-INF/vagw/vagw-delivery-profiles.json",
+    "upstreamPath": "verify/vagw-delivery-profiles.json",
+    "sha256": "aa8900336ed4313a6172af000a3b0e43008f005bd2efb947a2be86639a3f6c1d",
+    "semanticType": "vagw.v1.GatewayDeliveryStatus",
+    "profileCount": 2
   }
 }

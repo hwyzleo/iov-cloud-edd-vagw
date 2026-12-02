@@ -77,6 +77,8 @@ class RvoDownlinkServiceTest {
     @BeforeEach
     void setUp() {
         properties = new VagwRvoProperties();
+        // CR-022：新 stage（WAKE_GATE／SESSION_RECOVERY）默认关闭；本类主用例验证开启后语义
+        properties.getDelivery().setExtendedStagesEnabled(true);
         when(contractGuard.payloadTypes()).thenReturn(Set.of("vehicle.fota.v1.TaskCheckRequest"));
         RvoEnvelopeValidator validator = new RvoEnvelopeValidator(properties, contractGuard);
         service = new RvoDownlinkService(properties, validator, bindingService, sessionService,
@@ -160,6 +162,27 @@ class RvoDownlinkServiceTest {
         assertFalse(fact.getRetryable());
         assertFalse(fact.hasRetryAfterMs());
         verify(downlinkPublisher, never()).publish(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("CR-022：extended-stages 关闭（默认）时不得产 WAKE_GATE，回落 DOWNLINK_RECEIVED+VEHICLE_OFFLINE")
+    void wakeGateSuppressedWhenExtendedStagesDisabled() throws Exception {
+        properties.getDelivery().setExtendedStagesEnabled(false);
+        bindingResolved();
+        when(sessionService.isOnlineByDeviceSn(HSM)).thenReturn(false);
+        when(wakeAppService.findPending(VIN)).thenReturn(Optional.of(new RvoWakeStateStore.PendingWake(
+                VIN, "RMT1", "WAKE1", false, "NONE", "CHANNEL_NOT_CONFIGURED",
+                System.currentTimeMillis() + 45_000L)));
+        when(bridgeInbox.findFinal(any(), anyString())).thenReturn(Optional.empty());
+
+        service.processDownlink(record(base("msg-dn-006").build().toByteArray()));
+
+        Delivery.GatewayDeliveryStatus fact = capturedFact();
+        assertEquals("VEHICLE_OFFLINE", fact.getReason());
+        assertEquals(RvoDeliveryFacts.STAGE_DOWNLINK_RECEIVED, fact.getStage(),
+                "关闭时回落到旧语义，不得改写 stage 到 WAKE_GATE");
+        assertEquals(RvoDeliveryFacts.TechnicalStatus.OFFLINE,
+                RvoDeliveryFacts.technicalStatusOf(fact.getOutcome(), fact.getReason()));
     }
 
     @Test

@@ -9,6 +9,7 @@ import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoDeliveryFacts;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoMetrics;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.wake.RvoWakeStateException;
 import net.hwyz.iov.cloud.edd.vagw.application.rvo.wake.RvoWakeStateStore;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwSessionFactProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.LogMask;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,6 +30,8 @@ import java.util.List;
  * <ul>
  *   <li>仅结算 {@code accepted=true} 的登记；未受理的结论已由下行 WAKE_GATE 语义表达，不重复产出；</li>
  *   <li>{@code original_message_id} 省略（EX-02），{@code correlation_id=operationId} 仅作审计；</li>
+ *   <li>{@code vagw.rvo.delivery.extended-stages-enabled=false}（默认）时不产事实，仅按窗口清理登记；
+ *       不得改写 stage 或写空串（EDD-VAGW-DSN-CR-022 §4.5）；</li>
  *   <li>技术事实生产失败保留登记，下一轮重试，不静默丢弃。</li>
  * </ul>
  * </p>
@@ -39,6 +42,7 @@ import java.util.List;
 public class SessionRecoverySettlementJob {
 
     private final VagwSessionFactProperties properties;
+    private final VagwRvoProperties rvoProperties;
     private final RvoWakeStateStore wakeStateStore;
     private final RvoDeliveryFactProducer deliveryFactProducer;
     private final RvoMetrics metrics;
@@ -63,6 +67,14 @@ public class SessionRecoverySettlementJob {
     private void settle(RvoWakeStateStore.PendingWake pending) {
         if (!pending.accepted()) {
             // 未受理：下行已按 WAKE_NOT_SUPPORTED / WAKE_REJECTED 表达，这里只清理登记
+            clearQuietly(pending.vin());
+            return;
+        }
+        if (!rvoProperties.getDelivery().isExtendedStagesEnabled()) {
+            // 新 stage 未启用：不产事实（不得改写 stage／写空串），仅清理登记避免堆积
+            metrics.deliveryFactSuppressed(RvoDeliveryFacts.STAGE_SESSION_RECOVERY);
+            log.info("SESSION-RECOVERY | fact suppressed (extended stages disabled): vin={}, wakeRequestId={}",
+                    LogMask.mask(pending.vin()), pending.wakeRequestId());
             clearQuietly(pending.vin());
             return;
         }

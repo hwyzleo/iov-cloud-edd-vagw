@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.hwyz.iov.cloud.edd.vagw.application.rvo.RvoDeliveryProfileGuard;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.LogMask;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.VehicleBridgeException;
@@ -39,8 +40,10 @@ import java.util.concurrent.TimeUnit;
  *   <li>vin 属敏感标识：仅协议承载，日志一律脱敏；</li>
  *   <li>JSON 中不得出现 payload / Envelope 原文或任何业务字段。</li>
  * </ol>
- * EX-02：{@code original_message_id} 在 stage=WAKE_GATE / SESSION_RECOVERY 类事实中可缺失 → 省略该键；
- * 消费方（TSP）必须容忍缺失，不得视其为必填。
+ * EX-02：{@code original_message_id} 在 stage=WAKE_GATE / SESSION_RECOVERY 类事实中可缺失——
+ * <b>presence 以 {@code hasOriginalMessageId()} 判定</b>，absent 时同时省略 JSON 键与 Kafka Header，
+ * 不得以空串冒充 absent；显式空串由 {@link RvoDeliveryProfileGuard} 直接拒绝
+ * （EDD-VAGW-DSN-CR-022）。
  * </p>
  */
 @Slf4j
@@ -67,6 +70,7 @@ public class RvoDeliveryFactProducer {
     private final VagwRvoProperties rvoProperties;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<KafkaTopicProvisioningStatus> provisioningStatusProvider;
+    private final RvoDeliveryProfileGuard profileGuard;
 
     /**
      * 生产投递事实（Key=VIN），自动生成 EX-01 {@code gateway_trace_id}。
@@ -85,13 +89,12 @@ public class RvoDeliveryFactProducer {
         if (status == null) {
             throw new IllegalArgumentException("delivery status must not be null");
         }
-        if (status.getOutcome() == Delivery.Outcome.OUTCOME_UNSPECIFIED) {
-            throw new IllegalArgumentException("OUTCOME_UNSPECIFIED is forbidden on the wire");
-        }
+        // profile 门禁先于一切副作用：stage／条件 presence／Key 一致性／reason 语义
+        profileGuard.validate(status, vin);
         assertProducerTopicsReady();
         byte[] payload = encode(status, gatewayTraceId);
         try {
-            Message<byte[]> message = MessageBuilder
+            MessageBuilder<byte[]> builder = MessageBuilder
                     .withPayload(payload)
                     .setHeader(KafkaHeaders.TOPIC, rvoProperties.getDeliveryTopic())
                     .setHeader(KafkaHeaders.KEY, vin)
@@ -99,10 +102,13 @@ public class RvoDeliveryFactProducer {
                     .setHeader("stage", status.getStage())
                     .setHeader("outcome", status.getOutcome().name())
                     .setHeader("reason", status.getReason())
-                    .setHeader("original_message_id", status.getOriginalMessageId())
                     .setHeader("operation_id",
-                            status.hasCorrelationId() ? status.getCorrelationId() : "")
-                    .build();
+                            status.hasCorrelationId() ? status.getCorrelationId() : "");
+            // absent 时不写 Header（Header 空串会被误读为「present 但空」）
+            if (status.hasOriginalMessageId()) {
+                builder.setHeader("original_message_id", status.getOriginalMessageId());
+            }
+            Message<byte[]> message = builder.build();
             kafkaTemplate.send(message).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             log.info("rvo delivery fact produced: vin={}, stage={}, outcome={}, reason={}, originalMessageId={}, topic={}",
                     LogMask.mask(vin), status.getStage(), status.getOutcome().name(), status.getReason(),
@@ -122,23 +128,21 @@ public class RvoDeliveryFactProducer {
      * @param gatewayTraceId 为空表示省略 EX-01 键
      */
     public byte[] encode(Delivery.GatewayDeliveryStatus status, String gatewayTraceId) {
+        profileGuard.validate(status, status.getVin());
         ObjectNode node = objectMapper.createObjectNode();
-        // EX-02：original_message_id 可缺失（WAKE_GATE / SESSION_RECOVERY），缺失即省略键
-        if (!status.getOriginalMessageId().isBlank()) {
+        // EX-02：presence 以 hasOriginalMessageId() 判定；absent 即省键（不得写空串）
+        if (status.hasOriginalMessageId()) {
             node.put(KEY_ORIGINAL_MESSAGE_ID, status.getOriginalMessageId());
         }
         // optional presence：未设置即省略
-        if (status.hasCorrelationId() && !status.getCorrelationId().isBlank()) {
+        if (status.hasCorrelationId()) {
             node.put(KEY_CORRELATION_ID, status.getCorrelationId());
         }
         node.put(KEY_VIN, status.getVin());
         node.put(KEY_STAGE, status.getStage());
         node.put(KEY_OUTCOME, status.getOutcome().name());
-        // reason 仅 REJECTED 必填；ACCEPTED / UNKNOWN 省略
+        // reason 仅 REJECTED 必填；ACCEPTED / UNKNOWN 省略（profileGuard 已保证）
         if (status.getOutcome() == Delivery.Outcome.OUTCOME_REJECTED) {
-            if (status.getReason().isBlank()) {
-                throw new IllegalArgumentException("reason is required for OUTCOME_REJECTED");
-            }
             node.put(KEY_REASON, status.getReason());
         }
         node.put(KEY_RETRYABLE, status.getRetryable());

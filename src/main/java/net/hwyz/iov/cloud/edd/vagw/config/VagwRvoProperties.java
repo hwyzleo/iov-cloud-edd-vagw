@@ -82,6 +82,9 @@ public class VagwRvoProperties {
     /** 唤醒（Kafka 入口/出口，非 route） */
     private Wake wake = new Wake();
 
+    /** delivery profile 生产控制（EDD-VAGW-DSN-CR-022 §4.5） */
+    private DeliveryConfig delivery = new DeliveryConfig();
+
     /** Envelope.payload_type 前缀 allowlist（= service + ".v1."） */
     public String payloadTypePrefix() {
         return service + ".v1.";
@@ -104,6 +107,9 @@ public class VagwRvoProperties {
     void validate() {
         if (wake == null) {
             throw new IllegalStateException("vagw.rvo.wake must not be null");
+        }
+        if (delivery == null) {
+            throw new IllegalStateException("vagw.rvo.delivery must not be null");
         }
         if (wake.getDefaultTimeoutSeconds() < 1 || wake.getDefaultTimeoutSeconds() > 300) {
             throw new IllegalStateException(
@@ -189,5 +195,20 @@ public class VagwRvoProperties {
 
         /** 全局限频（进程内滑窗，每实例） */
         private int globalPerSecond = 50;
+    }
+
+    /**
+     * delivery profile 生产控制（EDD-VAGW-DSN-CR-022 §4.5）。
+     * <p>
+     * {@code WAKE_GATE}／{@code SESSION_RECOVERY} 属 RVO profile 新 stage；只有 IOV-TSP 已具备容忍读取
+     * （新 stage、{@code original_message_id} absent、{@code gateway_trace_id}）后才可打开。
+     * 关闭时禁止改写 stage、写空串或降级成其他 stage。
+     * </p>
+     */
+    @Data
+    public static class DeliveryConfig {
+
+        /** 新 stage（WAKE_GATE／SESSION_RECOVERY）生产开关；默认关闭 */
+        private boolean extendedStagesEnabled = false;
     }
 }
