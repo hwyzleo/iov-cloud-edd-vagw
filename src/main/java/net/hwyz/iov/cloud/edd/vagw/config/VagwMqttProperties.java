@@ -30,6 +30,7 @@ public class VagwMqttProperties {
     /** 受治理的上行订阅目录；service/filter 必须来自静态 allowlist。 */
     private List<Subscription> uplinkSubscriptions = new ArrayList<>(List.of(
             new Subscription("fota", "vehicle/+/up/fota", 1, true),
+            new Subscription("rvo", "vehicle/+/up/rvo", 1, true),
             new Subscription("security.keyprov", "vehicle/+/up/keyprov", 1, false)));
 
     /**
@@ -40,7 +41,7 @@ public class VagwMqttProperties {
     @AllArgsConstructor
     public static class Subscription {
 
-        /** 业务 service 名（allowlist：fota / security.keyprov）。 */
+        /** 业务 service 名（allowlist：fota / rvo / security.keyprov）。 */
         private String service;
 
         /** 原始业务 filter（例如 vehicle/+/up/fota），不包含 {@code $share/} 前缀。 */

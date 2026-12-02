@@ -9,6 +9,7 @@ import net.hwyz.iov.cloud.edd.vagw.application.VehicleEnvelopeValidator;
 import net.hwyz.iov.cloud.edd.vagw.application.VehicleMessageBridgeService;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwBindingProperties;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwFotaTopicProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.client.ViamResolveResult;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.client.ViamVehicleAccessIdentityClient;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.idempotency.VehicleBridgeInbox;
@@ -95,7 +96,7 @@ class BindingUplinkResolvePathIntegrationTest {
     private VagwBindingProperties properties;
     private BindingResolutionMetrics metrics;
     private final VehicleRouteCatalog routeCatalog =
-            new VehicleRouteCatalog(new VagwFotaTopicProperties());
+            new VehicleRouteCatalog(new VagwFotaTopicProperties(), new VagwRvoProperties());
     private BindingServiceImpl bindingService;
     private VehicleMessageBridgeService bridgeService;
 

@@ -69,6 +69,57 @@ vagw:
       uplink-dlq-topic: vagw.fota.dlq.up
       downlink-dlq-topic: vagw.fota.dlq.down
       downlink-concurrency: 3
+  # rvo 接入与唤醒适配（EDD-VAGW-DSN-CR-021 §4.2/§6/§19.4）：
+  # - MQTT vehicle/{device-key}/up|down/rvo，单条上行订阅，不拆流、不建第二个上行 Topic；
+  # - Kafka：消费 tsp.rvo.downlink / tsp.rvo.wake，生产 vagw.rvo.uplink / vagw.rvo.delivery / vagw.rvo.wake；
+  # - 旧名 iov.vagw.down.rvo 已废止，不新增、不别名、不双写；本期 Envelope 不含 signature/nonce（不验签）。
+  rvo:
+    enabled: ${VAGW_RVO_ENABLED:true}
+    service: vehicle.rvo
+    protocol-version: rvo-v1
+    protocol-major: 1
+    topic-segment: rvo
+    max-envelope-bytes: 65536
+    max-payload-bytes: 32768
+    uplink-topic: vagw.rvo.uplink
+    downlink-topic: tsp.rvo.downlink
+    delivery-topic: vagw.rvo.delivery
+    uplink-dlq-topic: vagw.rvo.dlq.up
+    downlink-dlq-topic: vagw.rvo.dlq.down
+    downlink-consumer-group: edd-vagw-rvo-downlink
+    downlink-concurrency: 3
+    uplink-produce-retries: 3
+    uplink-produce-retry-delay-ms: 500
+    partitions: 0                 # 0=继承 vagw.kafka.topic-provisioning.partitions
+    replication-factor: 0         # 0=继承 vagw.kafka.topic-provisioning.replication-factor
+    wake:
+      enabled: false              # 默认关：通道为桩（结论恒为 CHANNEL_NOT_CONFIGURED）
+      adapter: NONE               # 本期仅 NONE / STUB；enabled=true 且非 NONE 无实现 Bean → 启动 fail-fast
+      request-topic: tsp.rvo.wake # IOV-TSP 生产，VAGW 消费（不纳入 VAGW Producer Catalog）
+      result-topic: vagw.rvo.wake # VAGW 生产
+      consumer-group: edd-vagw-rvo-wake
+      consumer-concurrency: 2
+      max-request-bytes: 2048
+      result-produce-timeout-ms: 2000   # S1：每请求恰一条结果，目标 ≤2s
+      result-produce-retries: 3
+      merge-window-ms: 3000
+      idempotency-ttl: 10m
+      default-timeout-seconds: 45       # 1..300
+      pending-ttl-margin-seconds: 30
+      rate-limit:
+        per-device-per-minute: 3
+        global-per-second: 50
+  # 会话恢复事实（EDD-VAGW-DSN-CR-021 §5.4/§19.3）：本期（阶段 0）无消费者，
+  # publish-always=false → 仅存在未结唤醒登记时发布；TSP 本期不申请该 Topic 读 ACL，POLL 为唯一权威。
+  session-fact:
+    topic: vagw.session.recovered
+    enabled: true
+    publish-always: false
+    outbox-batch-size: 100
+    publish-interval-ms: 5000
+    publish-timeout: 3s          # 单条发布等待上限
+    lease-timeout: 30s           # 待发布项租约：崩溃后到期可被其它实例接管
+    dedup-ttl: 7d                # event_id 去重记录保留时长
   # 统一 MQTT 上行共享订阅组（EDD-VAGW-DSN-CR-015 §3）：
   # 所有受治理 service 的显式上行 filter 由 VagwUplinkSubscriptionRegistry 统一生成 $share/vagw/{filter}；
   # 禁止已废弃的无组名兼容语法与按业务拆分的旧共享组，禁止 vehicle/+/up/+ 或 vehicle/+/up/# 宽泛通配。
@@ -80,6 +131,10 @@ vagw:
         filter: vehicle/+/up/fota
         qos: 1
         enabled: ${vagw.fota.enabled:true}
+      - service: rvo
+        filter: vehicle/+/up/rvo
+        qos: 1
+        enabled: ${vagw.rvo.enabled:true}
       - service: security.keyprov
         filter: vehicle/+/up/keyprov
         qos: 1

@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.edd.vagw.application;
 
 import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.VehicleMessageDownlinkPublisher;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwFotaTopicProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.idempotency.VehicleBridgeInbox;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.kafka.EnvelopeDlqPublisher;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.kafka.EnvelopeKafkaProducer;
@@ -62,7 +63,7 @@ class VehicleMessageBridgeServiceTest {
 
     /** 真实路由目录（默认 CR-008 目标 Topic 名），供断言与 RouteEntry 使用 */
     @Spy
-    private VehicleRouteCatalog routeCatalog = new VehicleRouteCatalog(new VagwFotaTopicProperties());
+    private VehicleRouteCatalog routeCatalog = new VehicleRouteCatalog(new VagwFotaTopicProperties(), new VagwRvoProperties());
 
     @InjectMocks
     private VehicleMessageBridgeService bridgeService;

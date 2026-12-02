@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * VAGW 统一上行共享订阅注册表（EDD-VAGW-DSN-CR-015 §3）。
+ * VAGW 统一上行共享订阅注册表（EDD-VAGW-DSN-CR-015 §3 + EDD-VAGW-DSN-CR-021 §4.2）。
  * <p>
  * 单一职责：把配置中的原始业务 filter 规范化为 {@code $share/vagw/{filter}}，并在启动时按
  * 静态 allowlist fail-fast 校验，阻止 {@code $queue/}、非 {@code vagw} 共享组、按业务拆分的旧组
@@ -36,6 +36,7 @@ public class VagwUplinkSubscriptionRegistry {
     /** service → topic segment 静态 allowlist。 */
     private static final Map<String, String> APPROVED_SERVICE_SEGMENTS = Map.of(
             "fota", "fota",
+            "rvo", "rvo",
             "security.keyprov", "keyprov");
 
     /** 需要 capability 就绪（协议契约兼容）才可订阅的 service。 */

@@ -22,7 +22,15 @@ public enum ErrorCode {
     BINDING_DEPENDENCY_UNAVAILABLE(804014, "绑定反查依赖（VIAM）不可用"),
     BINDING_CONTEXT_MISSING(804015, "上行会话/绑定上下文缺失"),
     AUTH_IDENTITY_MISMATCH(804016, "连接认证身份不一致或证书身份非法（拒绝接入）"),
-    KEYPROV_UPSTREAM_FAILURE(804017, "keyprov 上游（VMD）失败（fail-closed，稳定 reason 见 KeyprovReason）");
+    KEYPROV_UPSTREAM_FAILURE(804017, "keyprov 上游（VMD）失败（fail-closed，稳定 reason 见 KeyprovReason）"),
+    // EDD-VAGW-DSN-CR-021 §4.5：rvo 技术事实码仅内部使用（日志/指标/审计），
+    // 不作为对外字段；唤醒结果对外只暴露 reject_reason 四值。
+    // 804020 / 804021 在 CR-021 §4.5 登记为 RESERVED 不得使用：
+    //   限频只以 reject_reason=RATE_LIMITED 表达；依赖不可用只以 accepted=false + DENIED 表达。
+    WAKE_CHANNEL_NOT_CONFIGURED(804018, "rvo 唤醒通道未配置（确认未下发）"),
+    WAKE_REJECTED(804019, "rvo 唤醒通道确定性拒绝（确认未下发）"),
+    SESSION_RECOVERY_TIMEOUT(804022, "rvo 唤醒后会话未在观测窗口内恢复（确认未下发）"),
+    DELIVERY_OUTCOME_UNKNOWN(804023, "rvo 投递结果未知（不得用作 VEHICLE_OFFLINE）");
 
     private final int code;
     private final String message;

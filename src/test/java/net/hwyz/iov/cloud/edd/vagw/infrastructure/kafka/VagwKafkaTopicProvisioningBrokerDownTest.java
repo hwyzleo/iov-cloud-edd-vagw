@@ -52,11 +52,15 @@ class VagwKafkaTopicProvisioningBrokerDownTest {
         assertEquals(KafkaTopicProvisioningStatus.State.NOT_READY, provisioningStatus.state(),
                 "Broker 不可用时 Provisioning 应保持 NOT_READY");
         assertTrue(provisioningStatus.lastFailure().isPresent(), "应记录最近一次失败异常");
-        assertEquals(5, provisioningStatus.missingTopics().size(),
+        // 4 FOTA + vagw.device.online + 6 rvo/session（EDD-VAGW-DSN-CR-021 §18.7）
+        assertEquals(11, provisioningStatus.missingTopics().size(),
                 "describe 不可靠时缺失集合应为全部声明 Topic");
         assertTrue(provisioningStatus.missingTopics().contains("vagw.fota"));
         assertTrue(provisioningStatus.missingTopics().contains("vagw.fota.delivery"));
         assertTrue(provisioningStatus.missingTopics().contains("vagw.device.online"));
+        assertTrue(provisioningStatus.missingTopics().contains("vagw.rvo.uplink"));
+        assertTrue(provisioningStatus.missingTopics().contains("vagw.rvo.delivery"));
+        assertTrue(provisioningStatus.missingTopics().contains("vagw.session.recovered"));
         assertTrue(provisioningStatus.nextRetryAt().isPresent(), "应安排后台自动重试");
     }
 }

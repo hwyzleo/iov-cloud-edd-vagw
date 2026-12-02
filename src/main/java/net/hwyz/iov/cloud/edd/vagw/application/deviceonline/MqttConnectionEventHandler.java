@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.edd.vagw.application.deviceonline;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.hwyz.iov.cloud.edd.vagw.application.rvo.session.SessionRecoveryAppService;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwDeviceOnlineProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.LogMask;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.client.EmqxClientKickClient;
@@ -42,6 +43,7 @@ public class MqttConnectionEventHandler {
     private final DeviceOnlineMetrics metrics;
     private final EmqxClientKickClient kicker;
     private final VagwSelfConnectionRegistry vagwSelfConnectionRegistry;
+    private final SessionRecoveryAppService sessionRecoveryAppService;
 
     /**
      * 处理 client.connected Hook。
@@ -102,6 +104,9 @@ public class MqttConnectionEventHandler {
                 boolean duplicate = result == DeviceOnlineOutboxStore.EnqueueResult.DUPLICATE;
                 metrics.hookResult(duplicate ? "duplicate" : "enqueued");
                 metrics.outboxStatus(duplicate ? "DUPLICATE" : "PENDING");
+                // 会话恢复事实（EDD-VAGW-DSN-CR-021 §4.9）：独立开关、eventId 幂等；
+                // 失败只告警，不得回滚已建立的可信会话，也不得改变上线钩子结果。
+                fireSessionRecoveryFact(context, request);
                 return duplicate ? DeviceOnlineHookResult.DUPLICATE : DeviceOnlineHookResult.ENQUEUED;
             } catch (Exception e) {
                 log.warn("DEVICE-ONLINE | persist attempt {}/{} failed: hsmUidDigest={}, err={}",
@@ -115,8 +120,19 @@ public class MqttConnectionEventHandler {
         return DeviceOnlineHookResult.PERSIST_FAILED;
     }
 
-    private boolean isStaleGeneration(String hsmUid, long contextGeneration) {
-        Optional<SessionInfo> current = sessionService.getSessionByDeviceSn(hsmUid);
+    /**
+     * 会话恢复事实：异常一律吞掉并告警（设计：发布失败只告警、不回滚会话）。
+     */
+    private void fireSessionRecoveryFact(AdmissionSessionContext context, MqttEventRequest request) {
+        try {
+            sessionRecoveryAppService.onTrustedConnected(context, request, Instant.now());
+        } catch (Exception e) {
+            log.warn("SESSION-RECOVERED | fact handling failed, session unaffected: hsmUidDigest={}, err={}",
+                    DeviceOnlineEventFactory.identityDigest(context.hsmUid()), e.getMessage());
+        }
+    }
+
+    private boolean isStaleGeneration(String hsmUid, long contextGeneration) {        Optional<SessionInfo> current = sessionService.getSessionByDeviceSn(hsmUid);
         return current.filter(session -> session.getConnectionGeneration() > contextGeneration).isPresent();
     }
 

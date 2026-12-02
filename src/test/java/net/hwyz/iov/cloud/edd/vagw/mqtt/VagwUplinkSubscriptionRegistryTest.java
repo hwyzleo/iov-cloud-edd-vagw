@@ -111,16 +111,87 @@ class VagwUplinkSubscriptionRegistryTest {
     // ---------- resolve ----------
 
     @Test
-    void resolveActive_default_shouldReturnSharedVagwFotaOnly() {
+    void resolveActive_default_shouldReturnSharedVagwFotaAndRvo() {
         List<VagwUplinkSubscriptionRegistry.ResolvedSubscription> resolved = registry().resolveActive();
 
-        assertEquals(1, resolved.size());
+        // EDD-VAGW-DSN-CR-021 §4.2：仅新增 1 条 rvo（默认启用），keyprov 默认关闭
+        assertEquals(2, resolved.size());
         VagwUplinkSubscriptionRegistry.ResolvedSubscription fota = resolved.get(0);
         assertEquals("vagw", fota.group());
         assertEquals("fota", fota.service());
         assertEquals("vehicle/+/up/fota", fota.filter());
         assertEquals("$share/vagw/vehicle/+/up/fota", fota.sharedTopic());
         assertEquals(1, fota.qos());
+
+        VagwUplinkSubscriptionRegistry.ResolvedSubscription rvo = resolved.get(1);
+        assertEquals("vagw", rvo.group());
+        assertEquals("rvo", rvo.service());
+        assertEquals("rvo", rvo.topicSegment());
+        assertEquals("vehicle/+/up/rvo", rvo.filter());
+        assertEquals("$share/vagw/vehicle/+/up/rvo", rvo.sharedTopic());
+        assertEquals(1, rvo.qos());
+    }
+
+    @Test
+    void resolveActive_rvoDisabled_shouldNotSubscribeRvo() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("fota", "vehicle/+/up/fota", 1, true),
+                sub("rvo", "vehicle/+/up/rvo", 1, false)));
+
+        List<VagwUplinkSubscriptionRegistry.ResolvedSubscription> resolved = registry().resolveActive();
+
+        assertEquals(1, resolved.size());
+        assertEquals("fota", resolved.get(0).service());
+    }
+
+    @Test
+    void rvoBroadWildcardFilter_shouldFailFast() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("rvo", "vehicle/+/up/+", 1, true)));
+        assertThrows(IllegalStateException.class, () -> registry().validate());
+    }
+
+    @Test
+    void rvoHashWildcardFilter_shouldFailFast() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("rvo", "vehicle/+/up/#", 1, true)));
+        assertThrows(IllegalStateException.class, () -> registry().validate());
+    }
+
+    @Test
+    void rvoFilterMustMatchSegmentExactly_shouldFailFast() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("rvo", "vehicle/+/up/remotecontrol", 1, true)));
+        assertThrows(IllegalStateException.class, () -> registry().validate());
+    }
+
+    @Test
+    void duplicateRvoSubscription_shouldFailFast() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("rvo", "vehicle/+/up/rvo", 1, true),
+                sub("rvo", "vehicle/+/up/rvo", 1, true)));
+        assertThrows(IllegalStateException.class, () -> registry().validate());
+    }
+
+    @Test
+    void rvoNonQos1_shouldFailFast() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("rvo", "vehicle/+/up/rvo", 0, true)));
+        assertThrows(IllegalStateException.class, () -> registry().validate());
+    }
+
+    @Test
+    void resolveActive_keyprovEnabled_shouldReturnFotaRvoAndKeyprov() {
+        properties.setUplinkSubscriptions(List.of(
+                sub("fota", "vehicle/+/up/fota", 1, true),
+                sub("rvo", "vehicle/+/up/rvo", 1, true),
+                sub("security.keyprov", "vehicle/+/up/keyprov", 1, true)));
+        when(contractGuard.statusPathAvailable()).thenReturn(true);
+
+        List<VagwUplinkSubscriptionRegistry.ResolvedSubscription> resolved = registry().resolveActive();
+
+        assertEquals(3, resolved.size());
+        assertTrue(resolved.stream().anyMatch(s -> "$share/vagw/vehicle/+/up/rvo".equals(s.sharedTopic())));
     }
 
     @Test

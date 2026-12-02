@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.edd.vagw.mqtt;
 
 import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.KeyprovMqttIngressAdapter;
+import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.RvoUplinkBridge;
 import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.VehicleMessageUplinkBridge;
 import net.hwyz.iov.cloud.edd.vagw.service.VagwMqttSubscriptionMetrics;
 import org.eclipse.paho.client.mqttv3.IMqttToken;
@@ -32,12 +33,16 @@ class MqttClientManagerTest {
     private VagwUplinkSubscriptionRegistry subscriptionRegistry;
     private VehicleMessageUplinkBridge uplinkBridge;
     private KeyprovMqttIngressAdapter keyprovIngressAdapter;
+    private RvoUplinkBridge rvoUplinkBridge;
     private VagwMqttSubscriptionMetrics metrics;
     private MqttClientManager manager;
 
     private static final VagwUplinkSubscriptionRegistry.ResolvedSubscription FOTA =
             new VagwUplinkSubscriptionRegistry.ResolvedSubscription(
                     "vagw", "fota", "fota", "vehicle/+/up/fota", "$share/vagw/vehicle/+/up/fota", 1);
+    private static final VagwUplinkSubscriptionRegistry.ResolvedSubscription RVO =
+            new VagwUplinkSubscriptionRegistry.ResolvedSubscription(
+                    "vagw", "rvo", "rvo", "vehicle/+/up/rvo", "$share/vagw/vehicle/+/up/rvo", 1);
     private static final VagwUplinkSubscriptionRegistry.ResolvedSubscription KEYPROV =
             new VagwUplinkSubscriptionRegistry.ResolvedSubscription(
                     "vagw", "security.keyprov", "keyprov", "vehicle/+/up/keyprov",
@@ -49,17 +54,23 @@ class MqttClientManagerTest {
         subscriptionRegistry = mock(VagwUplinkSubscriptionRegistry.class);
         uplinkBridge = mock(VehicleMessageUplinkBridge.class);
         keyprovIngressAdapter = mock(KeyprovMqttIngressAdapter.class);
+        rvoUplinkBridge = mock(RvoUplinkBridge.class);
+        when(rvoUplinkBridge.topicSegment()).thenReturn("rvo");
         metrics = new VagwMqttSubscriptionMetrics();
 
         @SuppressWarnings("unchecked")
         ObjectProvider<KeyprovMqttIngressAdapter> keyprovProvider = mock(ObjectProvider.class);
         when(keyprovProvider.getIfAvailable()).thenReturn(keyprovIngressAdapter);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<RvoUplinkBridge> rvoProvider = mock(ObjectProvider.class);
+        when(rvoProvider.getIfAvailable()).thenReturn(rvoUplinkBridge);
 
         manager = new MqttClientManager();
         ReflectionTestUtils.setField(manager, "mqttClient", mqttClient);
         ReflectionTestUtils.setField(manager, "subscriptionRegistry", subscriptionRegistry);
         ReflectionTestUtils.setField(manager, "uplinkBridge", uplinkBridge);
         ReflectionTestUtils.setField(manager, "keyprovIngressAdapterProvider", keyprovProvider);
+        ReflectionTestUtils.setField(manager, "rvoUplinkBridgeProvider", rvoProvider);
         ReflectionTestUtils.setField(manager, "metrics", metrics);
     }
 
@@ -111,6 +122,25 @@ class MqttClientManagerTest {
         assertEquals(1L, metrics.get("vagw_mqtt_uplink_received_total{group=vagw,service=fota}"));
         assertEquals(1L, metrics.get("vagw_mqtt_uplink_received_total{group=vagw,service=security.keyprov}"));
         assertEquals(0L, metrics.gaugeValue("vagw_mqtt_inflight{service=fota}"));
+    }
+
+    @Test
+    void rvoSegment_shouldDispatchToRvoBridge() throws MqttException {
+        when(subscriptionRegistry.resolveActive()).thenReturn(List.of(FOTA, RVO));
+        IMqttToken token = tokenWith(new int[]{1, 1});
+        when(mqttClient.subscribeWithResponse(any(String[].class), any(int[].class)))
+                .thenReturn(token);
+        when(uplinkBridge.topicSegment()).thenReturn("fota");
+        when(rvoUplinkBridge.topicSegment()).thenReturn("rvo");
+        manager.subscribeActive();
+
+        byte[] payload = new byte[]{4, 5, 6};
+        manager.handleMessage("vehicle/DEVICE001/up/rvo", new MqttMessage(payload));
+
+        verify(rvoUplinkBridge).handleUplink("vehicle/DEVICE001/up/rvo", payload);
+        verify(uplinkBridge, never()).handleUplink(any(), any());
+        assertEquals(1L, metrics.get("vagw_mqtt_uplink_received_total{group=vagw,service=rvo}"));
+        assertEquals(0L, metrics.gaugeValue("vagw_mqtt_inflight{service=rvo}"));
     }
 
     @Test

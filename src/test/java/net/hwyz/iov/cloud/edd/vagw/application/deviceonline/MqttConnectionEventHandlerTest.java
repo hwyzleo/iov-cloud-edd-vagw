@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.edd.vagw.application.deviceonline;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import net.hwyz.iov.cloud.edd.vagw.application.rvo.session.SessionRecoveryAppService;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwDeviceOnlineProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.client.EmqxClientKickClient;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.outbox.DeviceOnlineOutboxStore;
@@ -55,6 +56,9 @@ class MqttConnectionEventHandlerTest {
     @Mock
     private VagwSelfConnectionRegistry selfRegistry;
 
+    @Mock
+    private SessionRecoveryAppService sessionRecoveryAppService;
+
     private VagwDeviceOnlineProperties properties;
     private MqttConnectionEventHandler handler;
 
@@ -66,7 +70,7 @@ class MqttConnectionEventHandlerTest {
         DeviceOnlineEventFactory factory =
                 new DeviceOnlineEventFactory(new ObjectMapper().registerModule(new JavaTimeModule()));
         handler = new MqttConnectionEventHandler(registry, sessionService, outboxStore, factory,
-                properties, metrics, kicker, selfRegistry);
+                properties, metrics, kicker, selfRegistry, sessionRecoveryAppService);
     }
 
     private MqttEventRequest request() {
@@ -101,14 +105,54 @@ class MqttConnectionEventHandlerTest {
 
     @Test
     @DisplayName("Hook 重试命中已有 eventId：幂等成功，不重复业务事件")
-    void handleConnected_duplicate_shouldReturnDuplicate() {
-        when(registry.findCandidate("DEVICE-1", "client1"))
+    void handleConnected_duplicate_shouldReturnDuplicate() {        when(registry.findCandidate("DEVICE-1", "client1"))
                 .thenReturn(Optional.of(context(Instant.now().plusSeconds(300))));
         when(sessionService.getSessionByDeviceSn("DEVICE-1")).thenReturn(Optional.empty());
         when(outboxStore.enqueue(any(), eq("DEVICE-1"), anyString()))
                 .thenReturn(DeviceOnlineOutboxStore.EnqueueResult.DUPLICATE);
 
         assertEquals(DeviceOnlineHookResult.DUPLICATE, handler.handleConnected(request()));
+    }
+
+    @Test
+    @DisplayName("可信 connected 成功后触发会话恢复事实判定（独立开关、eventId 幂等）")
+    void handleConnected_firesSessionRecoveryFact() {
+        when(registry.findCandidate("DEVICE-1", "client1"))
+                .thenReturn(Optional.of(context(Instant.now().plusSeconds(300))));
+        when(sessionService.getSessionByDeviceSn("DEVICE-1")).thenReturn(Optional.empty());
+        when(outboxStore.enqueue(any(), eq("DEVICE-1"), anyString()))
+                .thenReturn(DeviceOnlineOutboxStore.EnqueueResult.ENQUEUED);
+
+        assertEquals(DeviceOnlineHookResult.ENQUEUED, handler.handleConnected(request()));
+
+        verify(sessionRecoveryAppService).onTrustedConnected(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("会话恢复事实处理异常不得影响上线钩子结果（不回滚会话）")
+    void handleConnected_sessionFactFailureDoesNotRollbackSession() {
+        when(registry.findCandidate("DEVICE-1", "client1"))
+                .thenReturn(Optional.of(context(Instant.now().plusSeconds(300))));
+        when(sessionService.getSessionByDeviceSn("DEVICE-1")).thenReturn(Optional.empty());
+        when(outboxStore.enqueue(any(), eq("DEVICE-1"), anyString()))
+                .thenReturn(DeviceOnlineOutboxStore.EnqueueResult.ENQUEUED);
+        doThrow(new RuntimeException("redis down")).when(sessionRecoveryAppService)
+                .onTrustedConnected(any(), any(), any());
+
+        assertEquals(DeviceOnlineHookResult.ENQUEUED, handler.handleConnected(request()));
+
+        verify(sessionService, never()).onDisconnected(any());
+        verify(kicker, never()).kick(any(), any());
+    }
+
+    @Test
+    @DisplayName("不可信 connected（无准入上下文 / 过期 / 旧 generation）不触发会话恢复事实")
+    void handleConnected_untrusted_doesNotFireSessionFact() {
+        when(registry.findCandidate("DEVICE-1", "client1")).thenReturn(Optional.empty());
+
+        handler.handleConnected(request());
+
+        verifyNoInteractions(sessionRecoveryAppService);
     }
 
     @Test

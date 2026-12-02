@@ -41,7 +41,12 @@ public class VehicleBridgeInbox {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
 
-    public enum Direction { UPLINK, DOWNLINK }
+    /**
+     * 桥接方向。{@code RVO_UPLINK} / {@code RVO_DOWNLINK} 为 EDD-VAGW-DSN-CR-021 增量：
+     * 与 FOTA 的 UPLINK/DOWNLINK 使用独立键空间（{@code vagw:bridge:inbox:rvo_uplink:...}），
+     * 避免跨业务 message_id 碰撞导致误判重复，同时保持 FOTA 既有键不变（零回归）。
+     */
+    public enum Direction { UPLINK, DOWNLINK, RVO_UPLINK, RVO_DOWNLINK }
 
     /** 技术投递状态（§9 state/outcome；ACCEPTED 仅表示技术接管，不表示 FOTA 业务成功） */
     public enum State { ACCEPTED, REJECTED, DLQED, CONFLICT }

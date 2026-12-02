@@ -3,8 +3,11 @@ package net.hwyz.iov.cloud.edd.vagw.test.kafka;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwDeviceOnlineProperties;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwFotaTopicProperties;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwKafkaTopicProvisioningProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwSessionFactProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.kafka.VagwDeviceOnlineTopicDefinitionProvider;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.kafka.VagwFotaTopicDefinitionProvider;
+import net.hwyz.iov.cloud.edd.vagw.infrastructure.kafka.VagwRvoTopicDefinitionProvider;
 import net.hwyz.iov.cloud.framework.kafka.autoconfigure.KafkaTopicProvisioningAutoConfiguration;
 import net.hwyz.iov.cloud.framework.kafka.autoconfigure.KafkaTopicProvisioningStatusAutoConfiguration;
 import org.apache.kafka.clients.admin.Admin;
@@ -29,6 +32,8 @@ import org.springframework.context.annotation.Bean;
         KafkaProperties.class,
         VagwFotaTopicProperties.class,
         VagwDeviceOnlineProperties.class,
+        VagwRvoProperties.class,
+        VagwSessionFactProperties.class,
         VagwKafkaTopicProvisioningProperties.class
 })
 @ImportAutoConfiguration({
@@ -55,6 +60,14 @@ public class VagwKafkaProvisioningTestConfig {
             VagwFotaTopicProperties fotaTopicProperties,
             VagwKafkaTopicProvisioningProperties provisioningProperties) {
         return new VagwFotaTopicDefinitionProvider(fotaTopicProperties, provisioningProperties);
+    }
+
+    @Bean
+    VagwRvoTopicDefinitionProvider vagwRvoTopicDefinitionProvider(
+            VagwRvoProperties rvoProperties,
+            VagwSessionFactProperties sessionFactProperties,
+            VagwKafkaTopicProvisioningProperties provisioningProperties) {
+        return new VagwRvoTopicDefinitionProvider(rvoProperties, sessionFactProperties, provisioningProperties);
     }
 
     @Bean

@@ -42,15 +42,45 @@ class VagwUplinkSubscriptionIntegrationTest {
     }
 
     @Test
-    void defaultConfig_shouldResolveFotaOnlyUnderUnifiedGroup() {
+    void defaultConfig_shouldResolveFotaAndRvoUnderUnifiedGroup() {
         runner.run(context -> {
             VagwUplinkSubscriptionRegistry registry = context.getBean(VagwUplinkSubscriptionRegistry.class);
             List<VagwUplinkSubscriptionRegistry.ResolvedSubscription> resolved = registry.resolveActive();
 
-            assertEquals(1, resolved.size());
+            // EDD-VAGW-DSN-CR-021 §4.2：默认 fota + rvo（各一条），keyprov 默认关闭
+            assertEquals(2, resolved.size());
             assertEquals("vagw", resolved.get(0).group());
             assertEquals("$share/vagw/vehicle/+/up/fota", resolved.get(0).sharedTopic());
+            assertEquals("$share/vagw/vehicle/+/up/rvo", resolved.get(1).sharedTopic());
+            assertEquals(1, resolved.get(1).qos());
         });
+    }
+
+    @Test
+    void rvoSubscriptionBoundFromConfig_shouldResolveSharedRvoFilter() {
+        runner.withPropertyValues(
+                        "vagw.mqtt.uplink-subscriptions[0].service=fota",
+                        "vagw.mqtt.uplink-subscriptions[0].filter=vehicle/+/up/fota",
+                        "vagw.mqtt.uplink-subscriptions[0].qos=1",
+                        "vagw.mqtt.uplink-subscriptions[0].enabled=true",
+                        "vagw.mqtt.uplink-subscriptions[1].service=rvo",
+                        "vagw.mqtt.uplink-subscriptions[1].filter=vehicle/+/up/rvo",
+                        "vagw.mqtt.uplink-subscriptions[1].qos=1",
+                        "vagw.mqtt.uplink-subscriptions[1].enabled=true")
+                .run(context -> {
+                    VagwUplinkSubscriptionRegistry registry = context.getBean(VagwUplinkSubscriptionRegistry.class);
+                    List<VagwUplinkSubscriptionRegistry.ResolvedSubscription> resolved = registry.resolveActive();
+
+                    assertEquals(2, resolved.size());
+                    assertEquals("$share/vagw/vehicle/+/up/rvo", resolved.get(1).sharedTopic());
+                    assertEquals("rvo", resolved.get(1).topicSegment());
+                });
+    }
+
+    @Test
+    void rvoBroadWildcardFilter_shouldFailContextStartup() {
+        runner.withPropertyValues("vagw.mqtt.uplink-subscriptions[1].filter=vehicle/+/up/+")
+                .run(context -> assertNotNull(context.getStartupFailure()));
     }
 
     @Test

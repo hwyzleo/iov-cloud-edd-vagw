@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.edd.vagw.adapter.kafka;
 
 import net.hwyz.iov.cloud.edd.vagw.config.VagwFotaTopicProperties;
+import net.hwyz.iov.cloud.edd.vagw.config.VagwRvoProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.VehicleBridgeException;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.route.VehicleRouteCatalog;
 import net.hwyz.iov.cloud.framework.kafka.topic.KafkaTopicProvisioningStatus;
@@ -48,7 +49,7 @@ class GatewayDeliveryStatusProducerTest {
 
     @BeforeEach
     void setUp() {
-        routeCatalog = new VehicleRouteCatalog(new VagwFotaTopicProperties());
+        routeCatalog = new VehicleRouteCatalog(new VagwFotaTopicProperties(), new VagwRvoProperties());
     }
 
     private GatewayDeliveryStatusProducer newProducer() {

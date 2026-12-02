@@ -4,6 +4,7 @@ import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.KeyprovMqttIngressAdapter;
+import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.RvoUplinkBridge;
 import net.hwyz.iov.cloud.edd.vagw.adapter.mqtt.VehicleMessageUplinkBridge;
 import net.hwyz.iov.cloud.edd.vagw.service.VagwMqttSubscriptionMetrics;
 import org.eclipse.paho.client.mqttv3.*;
@@ -56,6 +57,8 @@ public class MqttClientManager {
     private VehicleMessageUplinkBridge uplinkBridge;
     @Autowired
     private ObjectProvider<KeyprovMqttIngressAdapter> keyprovIngressAdapterProvider;
+    @Autowired
+    private ObjectProvider<RvoUplinkBridge> rvoUplinkBridgeProvider;
     @Autowired
     @Lazy
     private VagwUplinkSubscriptionRegistry subscriptionRegistry;
@@ -239,12 +242,17 @@ public class MqttClientManager {
     }
 
     private UplinkSubscriptionHandler handlerForSegment(String segment) {
-        if (uplinkBridge.topicSegment().equals(segment)) {
+        if (segment.equals(uplinkBridge.topicSegment())) {
             return uplinkBridge;
+        }
+        // rvo 关闭（vagw.rvo.enabled=false）时不创建该 Bean，避免功能关闭后依赖注入失败
+        RvoUplinkBridge rvoUplinkBridge = rvoUplinkBridgeProvider.getIfAvailable();
+        if (rvoUplinkBridge != null && segment.equals(rvoUplinkBridge.topicSegment())) {
+            return rvoUplinkBridge;
         }
         // keyprov 关闭时不创建该 Bean，避免功能关闭后依赖注入失败（EDD-VAGW-DSN-CR-016 §4）
         KeyprovMqttIngressAdapter keyprovIngressAdapter = keyprovIngressAdapterProvider.getIfAvailable();
-        if (keyprovIngressAdapter != null && keyprovIngressAdapter.topicSegment().equals(segment)) {
+        if (keyprovIngressAdapter != null && segment.equals(keyprovIngressAdapter.topicSegment())) {
             return keyprovIngressAdapter;
         }
         return null;

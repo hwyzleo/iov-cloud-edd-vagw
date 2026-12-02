@@ -64,6 +64,17 @@ class VagwKafkaTopicProvisioningIntegrationTest {
                 "不应声明 IOV-OTA 生产的 FOTA 下行业务 Topic");
         assertTrue(kafkaTopicCatalog.contains("vagw.device.online"),
                 "缺少设备上线事件 Topic（EDD-VAGW-DSN-CR-012）");
+        // EDD-VAGW-DSN-CR-021 §18.7：rvo / 会话事实 Producer Topic
+        assertTrue(kafkaTopicCatalog.contains("vagw.rvo.uplink"), "缺少 vagw.rvo.uplink");
+        assertTrue(kafkaTopicCatalog.contains("vagw.rvo.delivery"), "缺少 vagw.rvo.delivery");
+        assertTrue(kafkaTopicCatalog.contains("vagw.rvo.wake"), "缺少 vagw.rvo.wake");
+        assertTrue(kafkaTopicCatalog.contains("vagw.session.recovered"), "缺少 vagw.session.recovered");
+        assertTrue(kafkaTopicCatalog.contains("vagw.rvo.dlq.up"), "缺少 vagw.rvo.dlq.up");
+        assertTrue(kafkaTopicCatalog.contains("vagw.rvo.dlq.down"), "缺少 vagw.rvo.dlq.down");
+        assertFalse(kafkaTopicCatalog.contains("tsp.rvo.downlink"),
+                "VAGW 仅消费 tsp.rvo.downlink，不得声明为 Producer Topic");
+        assertFalse(kafkaTopicCatalog.contains("tsp.rvo.wake"),
+                "VAGW 仅消费 tsp.rvo.wake，不得声明为 Producer Topic");
     }
 
     @Test
@@ -106,7 +117,8 @@ class VagwKafkaTopicProvisioningIntegrationTest {
                     "READY 时不应有缺失 Topic");
         } else {
             assertEquals(KafkaTopicProvisioningStatus.State.NOT_READY, provisioningStatus.state());
-            assertEquals(5, provisioningStatus.missingTopics().size(),
+            // 4 FOTA + vagw.device.online + 6 rvo/session（CR-021 §18.7）
+            assertEquals(11, provisioningStatus.missingTopics().size(),
                     "describe 不可靠时缺失集合应为全部声明 Topic");
             assertTrue(provisioningStatus.missingTopics().contains("vagw.fota"));
             assertTrue(provisioningStatus.missingTopics().contains("vagw.device.online"));

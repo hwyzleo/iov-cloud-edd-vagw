@@ -5,6 +5,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import net.hwyz.iov.cloud.edd.vagw.application.deviceonline.AdmissionSessionContextRegistry;
 import net.hwyz.iov.cloud.edd.vagw.application.deviceonline.DeviceOnlineEventFactory;
 import net.hwyz.iov.cloud.edd.vagw.application.deviceonline.MqttConnectionEventHandler;
+import net.hwyz.iov.cloud.edd.vagw.application.rvo.session.SessionRecoveryAppService;
 import net.hwyz.iov.cloud.edd.vagw.config.VagwDeviceOnlineProperties;
 import net.hwyz.iov.cloud.edd.vagw.infrastructure.client.EmqxClientKickClient;
 import net.hwyz.iov.cloud.edd.vagw.model.deviceonline.AdmissionSessionContext;
@@ -70,6 +71,10 @@ class DeviceOnlinePathIntegrationTest {
     @Mock
     private VagwSelfConnectionRegistry selfRegistry;
 
+    /** 会话恢复事实（EDD-VAGW-DSN-CR-021）：本集成测试关注上线链路，独立门禁由专门用例覆盖 */
+    @Mock
+    private SessionRecoveryAppService sessionRecoveryAppService;
+
     @Mock
     private KafkaTemplate<String, byte[]> kafkaTemplate;
 
@@ -97,7 +102,7 @@ class DeviceOnlinePathIntegrationTest {
         DeviceOnlineEventFactory factory =
                 new DeviceOnlineEventFactory(new ObjectMapper().registerModule(new JavaTimeModule()));
         handler = new MqttConnectionEventHandler(registry, sessionService, store, factory,
-                properties, metrics, kicker, selfRegistry);
+                properties, metrics, kicker, selfRegistry, sessionRecoveryAppService);
         publisher = new DeviceOnlineOutboxPublisher(store, properties, kafkaTemplate,
                 provisioningStatusProvider, metrics);
         publisher.init();
