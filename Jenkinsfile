@@ -28,6 +28,12 @@ pipeline {
         // 容器运行配置
         NACOS_ENV_FILE = '/var/jenkins_home/nacos.env'
 
+        // 容器内存上限（由参数 APP_MEMORY_LIMIT 决定）
+        // memory-swap 与 memory 取相同值 => 容器内禁用 swap（主机 Swap 为 0）
+        // JVM 堆由 ServiceDockerfile 的 -XX:MaxRAMPercentage=60 从该上限推导
+        APP_MEMORY_LIMIT = "${params.APP_MEMORY_LIMIT ?: '1024m'}"
+        APP_MEMORY_SWAP  = "${params.APP_MEMORY_LIMIT ?: '1024m'}"
+
         // 启动检查：15 × 5 秒
         STARTUP_MAX_RETRIES = '15'
         STARTUP_INTERVAL    = '5'
@@ -38,6 +44,19 @@ pipeline {
             name: 'DOCKER_NO_CACHE',
             defaultValue: false,
             description: '构建镜像时是否禁用 Docker 缓存'
+        )
+
+        // 注：Jenkins 的 choice 参数不支持默认值字段，第一项即默认值
+        choice(
+            name: 'APP_MEMORY_LIMIT',
+            choices: ['1024m', '768m', '512m', '1536m', '2048m'],
+            description: '''容器内存上限（docker run --memory），同时用作 memory-swap 以禁用 swap。
+JVM 堆按 ServiceDockerfile 的 -XX:MaxRAMPercentage=60 从该值推导：
+512m→堆约307m（超轻量，注意 Metaspace 上限 256m 的余量）
+768m→堆约460m
+1024m→堆约614m（默认，推荐稳态 RSS 700MiB 量级的服务）
+1536m→堆约920m
+2048m→堆约1228m'''
         )
     }
 
@@ -54,8 +73,14 @@ pipeline {
                     echo "Dockerfile：${DOCKERFILE}"
                     echo "构建上下文：${BUILD_CONTEXT}"
                     echo "Docker 网络：${DOCKER_NETWORK}"
+                    echo "容器内存上限：${APP_MEMORY_LIMIT}（memory-swap=${APP_MEMORY_SWAP}）"
 
                     docker version
+
+                    if ! printf '%s' "${APP_MEMORY_LIMIT}" | grep -Eq '^[0-9]+[mMgG]$'; then
+                        echo "非法的内存上限取值：${APP_MEMORY_LIMIT}，应为 512m / 1024m 这类格式。"
+                        exit 1
+                    fi
 
                     test -f "${MAVEN_SETTINGS}"
                     test -f "${MAVEN_ARCHIVE}"
@@ -155,6 +180,8 @@ pipeline {
 
                         echo '============================== 部署网关 =============================='
 
+                        echo "容器内存上限：${APP_MEMORY_LIMIT}（memory-swap=${APP_MEMORY_SWAP}，swap 禁用）"
+
                         ROLLBACK_CONTAINER="${PROJECT_NAME}-rollback"
                         ROLLBACK_AVAILABLE=0
 
@@ -238,6 +265,7 @@ pipeline {
                             echo '未发现旧容器，本次为首次部署。'
                         fi
 
+                        # 启动新容器
                         echo "启动新容器：${PROJECT_NAME}"
 
                         if ! docker run \
@@ -245,6 +273,8 @@ pipeline {
                             --name "${PROJECT_NAME}" \
                             --network "${DOCKER_NETWORK}" \
                             --restart unless-stopped \
+                            --memory "${APP_MEMORY_LIMIT}" \
+                            --memory-swap "${APP_MEMORY_SWAP}" \
                             --env-file "${NACOS_ENV_FILE}" \
                             "${IMAGE_NAME}"; then
 
@@ -273,6 +303,15 @@ pipeline {
                                 deployment_failed
                             fi
 
+                            # 检查容器是否因超出内存上限被杀
+                            if [ "$(docker inspect \
+                                "${PROJECT_NAME}" \
+                                --format '{{.State.OOMKilled}}')" = 'true' ]; then
+
+                                echo '容器因超出内存上限被 OOMKilled，请上调 APP_MEMORY_LIMIT。'
+                                deployment_failed
+                            fi
+
                             if docker logs "${PROJECT_NAME}" 2>&1 |
                                 grep -Eiq 'Started .+ in .+ seconds'; then
 
@@ -295,6 +334,14 @@ pipeline {
                             --filter "name=^/${PROJECT_NAME}$" \
                             --format \
                             '容器={{.Names}} 镜像={{.Image}} 状态={{.Status}}'
+
+                        docker inspect "${PROJECT_NAME}" \
+                            --format '内存上限={{.HostConfig.Memory}} memory-swap={{.HostConfig.MemorySwap}} OOMKilled={{.State.OOMKilled}}'
+
+                        docker stats \
+                            --no-stream \
+                            --format '容器={{.Name}} 内存={{.MemUsage}} 占上限={{.MemPerc}}' \
+                            "${PROJECT_NAME}" || true
 
                         # 部署成功后，旧容器不再保留
                         if [ "${ROLLBACK_AVAILABLE}" -eq 1 ]; then
